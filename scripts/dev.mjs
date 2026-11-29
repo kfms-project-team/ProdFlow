@@ -1,13 +1,16 @@
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 const root = fileURLToPath(new URL('../', import.meta.url));
+const apiRequire = createRequire(resolve(root, 'apps/api/package.json'));
+const webRequire = createRequire(resolve(root, 'apps/web/package.json'));
 // Calling Node directly avoids platform-dependent .cmd shell quoting.
 const children = [];
 const run = (args, cwd = root) =>
   spawn(process.execPath, args, { cwd, stdio: 'inherit', windowsHide: true });
 const build = run(
-  [resolve(root, 'apps/api/node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json'],
+  [apiRequire.resolve('typescript/bin/tsc'), '-p', 'tsconfig.json'],
   resolve(root, 'apps/api'),
 );
 const code = await new Promise((res) => build.on('exit', res));
@@ -15,7 +18,11 @@ if (code !== 0) process.exit(Number(code) || 1);
 children.push(run(['--env-file=.env', 'apps/api/dist/main.js']));
 children.push(
   run(
-    [resolve(root, 'apps/web/node_modules/vite/bin/vite.js'), '--host', '127.0.0.1'],
+    [
+      resolve(dirname(webRequire.resolve('vite/package.json')), 'bin/vite.js'),
+      '--host',
+      '127.0.0.1',
+    ],
     resolve(root, 'apps/web'),
   ),
 );

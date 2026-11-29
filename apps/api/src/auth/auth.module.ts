@@ -85,14 +85,21 @@ export class AuthController {
       throw new UnauthorizedException('Nieprawidłowy login lub hasło.');
     const token = randomBytes(32).toString('hex');
     await this.db.transaction(async (tx) => {
+      // The update locks and rechecks the account before issuing the session.
+      const current = await tx.query(
+        `UPDATE accounts_user u SET last_login=CURRENT_TIMESTAMP
+         WHERE u.id=$1 AND u.password=$2 AND u.is_active
+         AND (u.role <> 'worker' OR EXISTS (
+           SELECT 1 FROM employees e WHERE e.user_id=u.id AND e.is_active
+         )) RETURNING u.id`,
+        [user.id, user.password],
+      );
+      if (!current.rows.length) throw new UnauthorizedException('Nieprawidłowy login lub hasło.');
       await tx.query('DELETE FROM auth_sessions WHERE expires_at<CURRENT_TIMESTAMP');
       await tx.query(
         "INSERT INTO auth_sessions(token_hash,user_id,expires_at) VALUES ($1,$2,CURRENT_TIMESTAMP+interval '8 hours')",
         [digest(token), user.id],
       );
-      await tx.query('UPDATE accounts_user SET last_login=CURRENT_TIMESTAMP WHERE id=$1', [
-        user.id,
-      ]);
     });
     res.cookie(COOKIE, token, {
       httpOnly: true,

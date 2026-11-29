@@ -846,6 +846,43 @@ textarea {
   gap: 10px;
   margin-top: 24px;
 }
+.employee-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  padding: 0 25px 20px;
+}
+.employee-filters label {
+  flex: 1 1 125px;
+  margin: 0;
+}
+.employee-filters label:first-child {
+  flex-basis: 180px;
+}
+.employee-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.employee-fields label {
+  margin: 0;
+}
+.employee-buttons,
+.employee-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.employee-pagination {
+  justify-content: end;
+}
+@media (max-width: 500px) {
+  .employee-fields {
+    grid-template-columns: 1fr;
+  }
+}
 .detail-grid {
   display: grid;
   grid-template-columns: 1fr auto;

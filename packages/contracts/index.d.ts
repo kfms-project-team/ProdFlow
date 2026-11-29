@@ -7,6 +7,27 @@ export interface CurrentUser {
   role: Role;
   employeeId: string | null;
 }
+export interface Team {
+  id: string;
+  name: string;
+}
+export interface Employee {
+  id: string;
+  employeeNumber: string;
+  firstName: string;
+  lastName: string;
+  position: string | null;
+  phone: string | null;
+  username: string;
+  teamId: string | null;
+  teamName: string | null;
+  active: boolean;
+  manageable: boolean;
+}
+export interface EmployeePage {
+  employees: Employee[];
+  hasMore: boolean;
+}
 export interface Project {
   id: string;
   project_number: string;

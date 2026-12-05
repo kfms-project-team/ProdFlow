@@ -846,6 +846,33 @@ textarea {
   gap: 10px;
   margin-top: 24px;
 }
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.employee-picker {
+  border: 1px solid #dce5d8;
+  border-radius: 8px;
+  margin: 18px 0 0;
+  padding: 12px;
+}
+.employee-picker legend {
+  color: #486147;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 0 6px;
+}
+.employee-picker .employee-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+.employee-picker .employee-check input {
+  width: auto;
+  margin: 0;
+}
 .employee-filters {
   display: flex;
   flex-wrap: wrap;

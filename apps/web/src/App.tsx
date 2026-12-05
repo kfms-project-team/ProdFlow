@@ -19,7 +19,16 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { Attendance, CurrentUser, Dashboard, Project, Task } from '@prodflow/contracts';
+import type {
+  Attendance,
+  CurrentUser,
+  Dashboard,
+  Employee,
+  EmployeePage,
+  Project,
+  Task,
+  Workstation,
+} from '@prodflow/contracts';
 import { api, ApiFailure } from './api';
 import './styles.css';
 import { ModalFrame } from './ModalFrame';
@@ -361,6 +370,163 @@ function ProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreated:
   );
 }
 
+function TaskDialog({
+  task,
+  projects,
+  workstations,
+  employees,
+  onClose,
+  onSaved,
+}: {
+  task: Task | null;
+  projects: Project[];
+  workstations: Workstation[];
+  employees: Employee[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [projectId, setProjectId] = useState(task?.project_id || projects[0]?.id || '');
+  const [workstationId, setWorkstationId] = useState(task?.workstation_id || workstations[0]?.id || '');
+  const [name, setName] = useState(task?.name || '');
+  const [description, setDescription] = useState(task?.description || '');
+  const [sequenceNo, setSequenceNo] = useState(task?.sequence_no || 1);
+  const [plannedMinutes, setPlannedMinutes] = useState(task?.planned_minutes || 0);
+  const [dueAt, setDueAt] = useState(
+    task?.due_at ? new Date(task.due_at).toISOString().slice(0, 16) : '',
+  );
+  const [status, setStatus] = useState(task?.status || 'planned');
+  const [employeeIds, setEmployeeIds] = useState<string[]>(
+    task?.assignee_ids ? task.assignee_ids.split(',').filter(Boolean) : [],
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    const body = {
+      ...(task ? {} : { projectId }),
+      workstationId,
+      name,
+      description: description || null,
+      sequenceNo,
+      plannedMinutes,
+      dueAt: dueAt ? new Date(dueAt).toISOString() : null,
+      employeeIds,
+    };
+    try {
+      if (task) {
+        await api(`/tasks/${task.id}`, { method: 'PUT', body: JSON.stringify({ ...body, projectId }) });
+        if (status !== task.status)
+          await api(`/tasks/${task.id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      } else {
+        await api('/tasks', { method: 'POST', body: JSON.stringify(body) });
+      }
+      onSaved();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <ModalFrame label="task-dialog-title" onClose={onClose} busy={busy}>
+      <div className="modal-heading">
+        <div>
+          <span className="eyebrow">PLAN PRODUKCJI</span>
+          <h2 id="task-dialog-title">{task ? 'Edytuj zadanie' : 'Utwórz zadanie'}</h2>
+        </div>
+        <button className="icon-button" aria-label="Zamknij formularz" onClick={onClose} disabled={busy}>
+          <X size={20} />
+        </button>
+      </div>
+      <form onSubmit={submit}>
+        <label>
+          Zlecenie
+          <select value={projectId} onChange={(e) => setProjectId(e.target.value)} disabled={!!task} required>
+            {projects.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.project_number} · {project.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Nazwa zadania
+          <input required maxLength={150} value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label>
+          Opis
+          <textarea rows={3} maxLength={5000} value={description} onChange={(e) => setDescription(e.target.value)} />
+        </label>
+        <label>
+          Stanowisko
+          <select value={workstationId} onChange={(e) => setWorkstationId(e.target.value)} required>
+            {workstations.map((workstation) => (
+              <option key={workstation.id} value={workstation.id}>
+                {workstation.name} · {workstation.code}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="form-grid">
+          <label>
+            Kolejność
+            <input type="number" min={1} max={100000} value={sequenceNo} onChange={(e) => setSequenceNo(Number(e.target.value))} required />
+          </label>
+          <label>
+            Plan [min]
+            <input type="number" min={0} max={100000} value={plannedMinutes} onChange={(e) => setPlannedMinutes(Number(e.target.value))} required />
+          </label>
+        </div>
+        <label>
+          Termin
+          <input type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} />
+        </label>
+        {task && (
+          <label>
+            Status
+            <select value={status} onChange={(e) => setStatus(e.target.value)}>
+              {['planned', 'in_progress', 'blocked', 'completed', 'cancelled'].map((value) => (
+                <option key={value} value={value}>{statusLabels[value]}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <fieldset className="employee-picker">
+          <legend>Pracownicy odpowiedzialni</legend>
+          {employees.map((employee) => (
+            <label key={employee.id} className="employee-check">
+              <input
+                type="checkbox"
+                checked={employeeIds.includes(employee.id)}
+                onChange={(e) =>
+                  setEmployeeIds((current) =>
+                    e.target.checked
+                      ? [...current, employee.id]
+                      : current.filter((id) => id !== employee.id),
+                  )
+                }
+              />
+              {employee.firstName} {employee.lastName}
+            </label>
+          ))}
+          {!employees.length && <span className="muted small">Brak aktywnych pracowników.</span>}
+        </fieldset>
+        {error && <ErrorBox text={error} />}
+        <div className="form-actions">
+          <button type="button" className="secondary" onClick={onClose} disabled={busy}>Anuluj</button>
+          <button className="primary" disabled={busy}>
+            {busy ? 'Zapisywanie…' : task ? 'Zapisz zadanie' : 'Utwórz zadanie'}
+            <Plus size={17} />
+          </button>
+        </div>
+      </form>
+    </ModalFrame>
+  );
+}
+
 function Workspace({ user, onLogout }: { user: CurrentUser; onLogout: () => void }) {
   const worker = user.role === 'worker';
   const [page, setPage] = useState<Page>(worker ? 'tasks' : 'dashboard');
@@ -368,6 +534,10 @@ function Workspace({ user, onLogout }: { user: CurrentUser; onLogout: () => void
   const [projects, setProjects] = useState<Project[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [attendance, setAttendance] = useState<Attendance[]>([]);
+  const [taskProjects, setTaskProjects] = useState<Project[]>([]);
+  const [workstations, setWorkstations] = useState<Workstation[]>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [taskDialog, setTaskDialog] = useState<{ task: Task | null } | null>(null);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -389,7 +559,19 @@ function Workspace({ user, onLogout }: { user: CurrentUser; onLogout: () => void
         setTasks(t);
       }
       if (page === 'projects') setProjects(await api<Project[]>('/projects?limit=100'));
-      if (page === 'tasks') setTasks(await api<Task[]>('/tasks?limit=100'));
+      if (page === 'tasks') {
+        setTasks(await api<Task[]>('/tasks?limit=100'));
+        if (!worker) {
+          const [projects, workstationRows, employeePage] = await Promise.all([
+            api<Project[]>('/projects?limit=100'),
+            api<Workstation[]>('/tasks/workstations'),
+            api<EmployeePage>('/employees?limit=100&status=active'),
+          ]);
+          setTaskProjects(projects);
+          setWorkstations(workstationRows);
+          setEmployees(employeePage.employees);
+        }
+      }
       if (page === 'attendance') setAttendance(await api<Attendance[]>('/attendance?limit=100'));
       if (page === 'terminal') await api('/health/ready');
       setUpdated(new Date());
@@ -533,10 +715,16 @@ function Workspace({ user, onLogout }: { user: CurrentUser; onLogout: () => void
                   <RefreshCw size={16} className={busy ? 'spin' : ''} />
                   Odśwież
                 </button>
-                {!worker && ['dashboard', 'projects'].includes(page) && (
+                {!worker && page === 'projects' && (
                   <button className="primary" onClick={() => setCreating(true)}>
                     <Plus size={17} />
                     Nowe zlecenie
+                  </button>
+                )}
+                {!worker && page === 'tasks' && (
+                  <button className="primary" onClick={() => setTaskDialog({ task: null })}>
+                    <Plus size={17} />
+                    Nowe zadanie
                   </button>
                 )}
               </div>
@@ -699,6 +887,8 @@ function Workspace({ user, onLogout }: { user: CurrentUser; onLogout: () => void
                         <th>Status</th>
                         <th>Plan</th>
                         <th>{worker ? 'Twój czas' : 'Czas pracy'}</th>
+                        <th>Termin</th>
+                        {!worker && <th aria-label="Akcje" />}
                       </tr>
                     </thead>
                     <tbody>
@@ -716,6 +906,17 @@ function Workspace({ user, onLogout }: { user: CurrentUser; onLogout: () => void
                           </td>
                           <td>{minutes(t.planned_minutes)}</td>
                           <td>{minutes(t.actual_minutes)}</td>
+                          <td className="nowrap">{date(t.due_at)}</td>
+                          {!worker && (
+                            <td>
+                              <button
+                                className="text-button"
+                                onClick={() => setTaskDialog({ task: t })}
+                              >
+                                Edytuj
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -826,6 +1027,20 @@ function Workspace({ user, onLogout }: { user: CurrentUser; onLogout: () => void
           onCreated={() => {
             setCreating(false);
             setNotice('Zlecenie zostało zapisane.');
+            void refresh();
+          }}
+        />
+      )}
+      {taskDialog && (
+        <TaskDialog
+          task={taskDialog.task}
+          projects={taskProjects}
+          workstations={workstations}
+          employees={employees}
+          onClose={() => setTaskDialog(null)}
+          onSaved={() => {
+            setTaskDialog(null);
+            setNotice(taskDialog.task ? 'Zadanie zostało zaktualizowane.' : 'Zadanie zostało utworzone.');
             void refresh();
           }}
         />

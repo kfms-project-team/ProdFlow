@@ -331,6 +331,79 @@ test('PW-20 schema, database invariants and HTTP permissions', async (t) => {
         );
       },
     );
+    await t.test('manager can create, edit, assign and change task status', async () => {
+      const db = app.get(DatabaseService);
+      const project = (
+        await db.query(
+          "SELECT id::text FROM projects WHERE project_number='TEST-001'",
+        )
+      ).rows[0];
+      const workstation = (
+        await db.query("SELECT id::text FROM workstations WHERE is_active ORDER BY id LIMIT 1")
+      ).rows[0];
+      const employee = (
+        await db.query("SELECT id::text FROM employees WHERE employee_number='DEMO-001'")
+      ).rows[0];
+      const created = await request('/tasks', {
+        method: 'POST',
+        cookie: managerCookie,
+        body: {
+          projectId: project.id,
+          workstationId: workstation.id,
+          name: 'Testowe zadanie',
+          description: 'Opis zadania',
+          sequenceNo: 20,
+          plannedMinutes: 75,
+          dueAt: '2026-12-31T12:00:00.000Z',
+          employeeIds: [employee.id],
+        },
+      });
+      assert.equal(created.status, 201);
+      const task = await created.json();
+      assert.equal(task.status, 'planned');
+      assert.equal(task.planned_minutes, 75);
+
+      const edited = await request(`/tasks/${task.id}`, {
+        method: 'PUT',
+        cookie: managerCookie,
+        body: {
+          workstationId: workstation.id,
+          name: 'Zaktualizowane zadanie',
+          description: 'Nowy opis',
+          sequenceNo: 21,
+          plannedMinutes: 90,
+          dueAt: null,
+          employeeIds: [],
+        },
+      });
+      assert.equal(edited.status, 200);
+      assert.equal((await edited.json()).name, 'Zaktualizowane zadanie');
+
+      assert.equal(
+        (
+          await request(`/tasks/${task.id}/assignments`, {
+            method: 'PUT',
+            cookie: managerCookie,
+            body: { employeeIds: [employee.id] },
+          })
+        ).status,
+        200,
+      );
+      const statusResponse = await request(`/tasks/${task.id}/status`, {
+        method: 'PATCH',
+        cookie: managerCookie,
+        body: { status: 'completed' },
+      });
+      assert.equal(statusResponse.status, 200);
+      const audit = await db.query(
+        "SELECT action FROM audit_logs WHERE entity_type='task' AND entity_id=$1 ORDER BY id",
+        [task.id],
+      );
+      assert.deepEqual(
+        audit.rows.map((row) => row.action),
+        ['task.create', 'task.edit', 'task.assign', 'task.status'],
+      );
+    });
     await t.test('mutations require same origin', async () => {
       for (const origin of ['https://untrusted.example', ''])
         assert.equal(
@@ -365,7 +438,7 @@ test('PW-20 schema, database invariants and HTTP permissions', async (t) => {
         403,
       );
       const tasks = await (await request('/tasks', { cookie: workerCookie })).json();
-      assert.equal(tasks.length, 3);
+      assert.equal(tasks.length, 4);
       assert.ok(tasks.every((row) => !row.assignees.includes('Other')));
       const rows = await (await request('/attendance', { cookie: workerCookie })).json();
       assert.equal(rows.length, 1);

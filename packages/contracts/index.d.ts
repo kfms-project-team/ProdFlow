@@ -44,15 +44,27 @@ export interface Project {
 }
 export interface Task {
   id: string;
+  project_id: string;
+  workstation_id: string;
   name: string;
+  description: string | null;
   project_number: string;
   project_name: string;
   workstation_name: string;
   status: string;
   sequence_no: number;
   planned_minutes: number;
+  due_at: string | null;
   actual_minutes: number;
   assignees: string;
+  assignee_ids: string;
+}
+export interface Workstation {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  location: string | null;
 }
 export interface Attendance {
   id: string;

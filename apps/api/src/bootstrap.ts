@@ -31,7 +31,7 @@ export async function createApp(logger: false | undefined = undefined) {
     const config = new DocumentBuilder()
       .setTitle('ProdFlow API')
       .setDescription(
-        'Szkielet 0.1: sesje, odczyt danych, tworzenie zleceń. Rejestracja czasu i QR są kolejnym etapem.',
+        'Sesje, zlecenia, ewidencja pracowników i podgląd danych. Rejestracja czasu i QR są kolejnym etapem.',
       )
       .setVersion('0.1.0')
       .addCookieAuth('prodflow_session')

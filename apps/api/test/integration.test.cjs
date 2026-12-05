@@ -18,7 +18,11 @@ test('PW-20 schema, database invariants and HTTP permissions', async (t) => {
   let app;
   try {
     await t.test('migrations apply once and detect changed historical SQL', async () => {
-      assert.equal((await migrate(db)).length, 2);
+      assert.deepEqual(await migrate(db), [
+        '001_pw20_baseline.sql',
+        '002_skeleton_extensions.sql',
+        '003_employee_activity.sql',
+      ]);
       assert.deepEqual(await migrate(db), []);
       const old = (await db.query('SELECT name, checksum FROM schema_migrations ORDER BY name'))
         .rows[0];
@@ -348,7 +352,7 @@ test('PW-20 schema, database invariants and HTTP permissions', async (t) => {
       });
       assert.equal(login.status, 201);
       workerCookie = login.headers.get('set-cookie').split(';')[0];
-      for (const route of ['/projects', '/dashboard'])
+      for (const route of ['/projects', '/dashboard', '/employees', '/employees/teams'])
         assert.equal((await request(route, { cookie: workerCookie })).status, 403);
       assert.equal(
         (
@@ -367,6 +371,192 @@ test('PW-20 schema, database invariants and HTTP permissions', async (t) => {
       assert.equal(rows.length, 1);
       assert.equal(rows[0].employee_number, 'DEMO-001');
     });
+    await t.test('PW-23 adds, links, edits, searches and filters workers', async () => {
+      const db = app.get(DatabaseService);
+      const manager = { cookie: managerCookie };
+      const body = {
+        firstName: 'Łucja',
+        lastName: 'Żółć',
+        username: 'worker-pw23',
+        password,
+        employeeNumber: 'PW23-001',
+        newTeamName: 'Kontrola jakości',
+      };
+      const create = (body, cookie = managerCookie) =>
+        request('/employees', { method: 'POST', body, cookie });
+      assert.equal((await create(body, workerCookie)).status, 403);
+      assert.equal((await create({ ...body, newTeamName: undefined, teamId: '999' })).status, 400);
+      assert.equal(
+        (await db.query('SELECT id FROM accounts_user WHERE username = $1', [body.username])).rows
+          .length,
+        0,
+      );
+
+      const response = await create(body);
+      assert.equal(response.status, 201);
+      const employee = await response.json();
+      assert.equal(employee.teamName, body.newTeamName);
+      assert.equal(employee.username, body.username);
+      assert.equal(employee.active, true);
+      assert.equal(employee.password, undefined);
+      assert.equal((await create({ ...body, username: 'duplicate-pw23' })).status, 409);
+      assert.equal(
+        (await create({ ...body, newTeamName: undefined, username: 'second-pw23' })).status,
+        409,
+      );
+      const teams = await (await request('/employees/teams', manager)).json();
+      assert.ok(teams.some((team) => team.id === employee.teamId));
+      const existingTeam = teams.find((team) => team.id !== employee.teamId);
+
+      await db.query(
+        `INSERT INTO accounts_user(username, password, first_name, last_name)
+         SELECT 'existing-pw23', password, 'Existing', 'Worker' FROM accounts_user WHERE username = 'pracownik'`,
+      );
+      const linkedResponse = await create({
+        username: 'existing-pw23',
+        employeeNumber: 'PW23-002',
+        teamId: existingTeam.id,
+      });
+      assert.equal(linkedResponse.status, 201);
+      assert.equal((await linkedResponse.json()).firstName, 'Existing');
+      assert.equal(
+        (await create({ username: 'existing-pw23', employeeNumber: 'PW23-003' })).status,
+        409,
+      );
+      assert.equal(
+        (await create({ username: 'kierownik', employeeNumber: 'PW23-003' })).status,
+        400,
+      );
+
+      const update = await request(`/employees/${employee.id}`, {
+        ...manager,
+        method: 'PUT',
+        body: {
+          employeeNumber: body.employeeNumber,
+          firstName: body.firstName,
+          lastName: 'Kowal',
+          position: 'Kontroler',
+          teamId: existingTeam.id,
+        },
+      });
+      assert.equal(update.status, 200);
+      assert.equal((await update.json()).teamName, existingTeam.name);
+      const list = await (
+        await request(`/employees?search=KOWAL&status=active&teamId=${existingTeam.id}`, manager)
+      ).json();
+      assert.deepEqual(
+        list.employees.map((employee) => employee.lastName),
+        ['Kowal'],
+      );
+      assert.equal(list.hasMore, false);
+      assert.equal((await request('/employees?teamId=9999999999999999999', manager)).status, 400);
+      const audit = await db.query(
+        "SELECT action, old_data, new_data FROM audit_logs WHERE entity_type='employee' AND entity_id=$1 ORDER BY id",
+        [employee.id],
+      );
+      assert.deepEqual(
+        audit.rows.map((row) => row.action),
+        ['employee.create', 'employee.edit'],
+      );
+      assert.equal(audit.rows[0].new_data.password, undefined);
+      assert.equal(audit.rows[1].old_data.lastName, 'Żółć');
+    });
+    await t.test(
+      'PW-23 revokes access, blocks new operations and retains the activity history',
+      async () => {
+        const db = app.get(DatabaseService);
+        const id = String(values.employee_id);
+        const route = `/employees/${id}/activity`;
+        const setActivity = (active, cookie = managerCookie) =>
+          request(route, { method: 'PATCH', body: { active }, cookie });
+        const history = async () =>
+          (
+            await db.query(
+              `SELECT
+          (SELECT count(*)::int FROM attendance_records WHERE employee_id = $1) AS attendance,
+          (SELECT count(*)::int FROM work_sessions WHERE employee_id = $1) AS work,
+          (SELECT count(*)::int FROM task_assignments WHERE employee_id = $1) AS assignments,
+          (SELECT count(*)::int FROM attendance_breaks b JOIN attendance_records a ON a.id = b.attendance_id
+            WHERE a.employee_id = $1) AS breaks`,
+              [id],
+            )
+          ).rows[0];
+        const before = await history();
+        const { attendance_id, task_id, started_qr_point_id, created_by_id } = values;
+        const finished = (
+          await db.query(
+            "SELECT id::text, ended_at::text FROM work_sessions WHERE employee_id=$1 AND end_reason='task_completed'",
+            [id],
+          )
+        ).rows[0];
+        assert.equal((await setActivity(false, workerCookie)).status, 403);
+        const result = await setActivity(false);
+        assert.equal(result.status, 200);
+        assert.equal((await result.json()).active, false);
+        assert.equal((await setActivity(false)).status, 200);
+        assert.equal((await request('/me', { cookie: workerCookie })).status, 401);
+        const login = () =>
+          request('/auth/login', { method: 'POST', body: { username: 'pracownik', password } });
+        assert.equal((await login()).status, 401);
+        assert.deepEqual(await history(), before);
+        assert.deepEqual(
+          (
+            await db.query('SELECT id::text, ended_at::text FROM work_sessions WHERE id=$1', [
+              finished.id,
+            ])
+          ).rows[0],
+          finished,
+        );
+        const rows = await request('/attendance', { cookie: managerCookie });
+        assert.ok(
+          (await rows.json()).find((row) => row.employee_number === 'DEMO-001').check_out_at,
+        );
+        const inactive = await (
+          await request('/employees?search=DEMO-001&status=inactive', { cookie: managerCookie })
+        ).json();
+        assert.equal(inactive.employees[0].id, id);
+        assert.equal(inactive.employees[0].active, false);
+
+        for (const [sql, args] of [
+          ['INSERT INTO attendance_records(employee_id,check_in_at) VALUES ($1,now())', [id]],
+          [
+            "INSERT INTO attendance_breaks(attendance_id,break_type,started_at) VALUES ($1,'short',now())",
+            [attendance_id],
+          ],
+          [
+            'INSERT INTO task_assignments(task_id,employee_id,assigned_by_id) VALUES ($1,$2,$3)',
+            [task_id, id, created_by_id],
+          ],
+          [
+            'INSERT INTO work_sessions(employee_id,task_id,started_qr_point_id,attendance_id,started_at) VALUES ($1,$2,$3,$4,now())',
+            [id, task_id, started_qr_point_id, attendance_id],
+          ],
+        ]) {
+          await assert.rejects(db.query(sql, args), {
+            code: '23514',
+            constraint: 'ck_operation_employee_active',
+          });
+        }
+
+        assert.equal((await setActivity(true)).status, 200);
+        assert.equal((await request('/me', { cookie: workerCookie })).status, 401);
+        const restored = await login();
+        assert.equal(restored.status, 201);
+        workerCookie = restored.headers.get('set-cookie').split(';')[0];
+        assert.equal((await request('/me', { cookie: workerCookie })).status, 200);
+        assert.deepEqual(await history(), before);
+        const changes = (
+          await db.query(
+            "SELECT action FROM audit_logs WHERE entity_type='employee' AND entity_id=$1 ORDER BY id",
+            [id],
+          )
+        ).rows;
+        assert.deepEqual(
+          changes.map((row) => row.action),
+          ['employee.deactivate', 'employee.activate'],
+        );
+      },
+    );
     await t.test('deactivated employee and logged-out tokens immediately lose access', async () => {
       await app
         .get(DatabaseService)

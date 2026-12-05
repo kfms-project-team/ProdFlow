@@ -23,12 +23,14 @@ import type { Attendance, CurrentUser, Dashboard, Project, Task } from '@prodflo
 import { api, ApiFailure } from './api';
 import './styles.css';
 import { ModalFrame } from './ModalFrame';
+import { EmployeesPage } from './EmployeesPage';
 
-type Page = 'dashboard' | 'projects' | 'tasks' | 'attendance' | 'terminal';
+type Page = 'dashboard' | 'projects' | 'tasks' | 'employees' | 'attendance' | 'terminal';
 const labels: Record<Page, string> = {
   dashboard: 'Przegląd zakładu',
   projects: 'Zlecenia',
   tasks: 'Zadania',
+  employees: 'Pracownicy',
   attendance: 'Obecności',
   terminal: 'Terminal QR',
 };
@@ -36,7 +38,8 @@ const navItems = [
   { id: 'dashboard' as Page, label: 'Przegląd', Icon: LayoutDashboard },
   { id: 'projects' as Page, label: 'Zlecenia', Icon: FolderKanban },
   { id: 'tasks' as Page, label: 'Zadania', Icon: ClipboardList },
-  { id: 'attendance' as Page, label: 'Obecności', Icon: Users },
+  { id: 'employees' as Page, label: 'Pracownicy', Icon: Users },
+  { id: 'attendance' as Page, label: 'Obecności', Icon: Clock3 },
   { id: 'terminal' as Page, label: 'Terminal QR', Icon: QrCode },
 ];
 const statusLabels: Record<string, string> = {
@@ -373,6 +376,7 @@ function Workspace({ user, onLogout }: { user: CurrentUser; onLogout: () => void
   const [notice, setNotice] = useState('');
   const [selected, setSelected] = useState<Project | null>(null);
   const refresh = useCallback(async () => {
+    if (page === 'employees') return;
     setBusy(true);
     setError('');
     try {
@@ -438,7 +442,7 @@ function Workspace({ user, onLogout }: { user: CurrentUser; onLogout: () => void
         <span className="nav-caption">PRZESTRZEŃ ROBOCZA</span>
         <nav aria-label="Nawigacja główna">
           {navItems
-            .filter((n) => !worker || !['dashboard', 'projects'].includes(n.id))
+            .filter((n) => !worker || !['dashboard', 'projects', 'employees'].includes(n.id))
             .map(({ id, label, Icon }) => (
               <button
                 key={id}
@@ -518,21 +522,25 @@ function Workspace({ user, onLogout }: { user: CurrentUser; onLogout: () => void
                       ? 'Obecność w zakładzie, niezależnie od czasu wykonywania zadań.'
                       : page === 'projects'
                         ? 'Od planu do gotowego produktu. Wszystkie zlecenia w jednym miejscu.'
-                        : 'Przygotowanie mechanizmu rejestracji pracy.'}
+                        : page === 'employees'
+                          ? 'Ewidencja pracowników, kont i zespołów.'
+                          : 'Przygotowanie mechanizmu rejestracji pracy.'}
               </p>
             </div>
-            <div className="heading-actions">
-              <button className="secondary" disabled={busy} onClick={() => void refresh()}>
-                <RefreshCw size={16} className={busy ? 'spin' : ''} />
-                Odśwież
-              </button>
-              {!worker && ['dashboard', 'projects'].includes(page) && (
-                <button className="primary" onClick={() => setCreating(true)}>
-                  <Plus size={17} />
-                  Nowe zlecenie
+            {page !== 'employees' && (
+              <div className="heading-actions">
+                <button className="secondary" disabled={busy} onClick={() => void refresh()}>
+                  <RefreshCw size={16} className={busy ? 'spin' : ''} />
+                  Odśwież
                 </button>
-              )}
-            </div>
+                {!worker && ['dashboard', 'projects'].includes(page) && (
+                  <button className="primary" onClick={() => setCreating(true)}>
+                    <Plus size={17} />
+                    Nowe zlecenie
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           {notice && (
             <div className="success" role="status">
@@ -540,17 +548,20 @@ function Workspace({ user, onLogout }: { user: CurrentUser; onLogout: () => void
               {notice}
             </div>
           )}
-          {error && <ErrorBox text={error} />}
-          <div className="data-caption" aria-live="polite">
-            <span className={`connection-dot ${error ? 'offline' : ''}`} />
-            {busy
-              ? 'Pobieranie danych…'
-              : error
-                ? 'Nie udało się odświeżyć danych'
-                : updated
-                  ? `Dane z bazy · odświeżono ${updated.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`
-                  : 'Łączenie z serwerem'}
-          </div>
+          {page !== 'employees' && error && <ErrorBox text={error} />}
+          {page !== 'employees' && (
+            <div className="data-caption" aria-live="polite">
+              <span className={`connection-dot ${error ? 'offline' : ''}`} />
+              {busy
+                ? 'Pobieranie danych…'
+                : error
+                  ? 'Nie udało się odświeżyć danych'
+                  : updated
+                    ? `Dane z bazy · odświeżono ${updated.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`
+                    : 'Łączenie z serwerem'}
+            </div>
+          )}
+          {page === 'employees' && !worker && <EmployeesPage onUnauthorized={onLogout} />}
           {page === 'dashboard' && dashboard && (
             <>
               <section className="stats">

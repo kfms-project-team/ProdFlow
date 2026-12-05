@@ -8,6 +8,7 @@ import { ProjectsModule } from './projects/projects.module';
 import { TasksModule } from './tasks/tasks.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { ReportingModule } from './reporting/reporting.module';
+import { EmployeesModule } from './employees/employees.module';
 @Controller('health')
 @ApiTags('System')
 class HealthController {
@@ -18,7 +19,7 @@ class HealthController {
   @Get('ready') async ready() {
     try {
       const result = await this.db.query('SELECT count(*)::int AS count FROM schema_migrations');
-      if (result.rows[0].count < 2) throw new Error('Migrations missing');
+      if (result.rows[0].count < 3) throw new Error('Migrations missing');
       return { status: 'ok', database: 'ready' };
     } catch {
       throw new ServiceUnavailableException('Baza nie jest gotowa. Uruchom migracje.');
@@ -34,6 +35,7 @@ class HealthController {
     TasksModule,
     AttendanceModule,
     ReportingModule,
+    EmployeesModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

@@ -31,7 +31,7 @@ Skrypt tworzy `.env` tylko wtedy, gdy plik nie istnieje, wykonuje migracje, doda
 
 | Obszar              | Stan szkieletu                                                                                               |
 | ------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Baza                | 12 tabel PW-20 + 5 tabel rozszerzeń; 2 wersjonowane migracje, sumy kontrolne, dane demonstracyjne            |
+| Baza                | 12 tabel PW-20 + 5 tabel rozszerzeń; 3 wersjonowane migracje, sumy kontrolne, dane demonstracyjne            |
 | Logowanie           | Hasła scrypt, serwerowe sesje 8 h, ciasteczka HttpOnly/SameSite, wylogowanie i unieważnienie po dezaktywacji |
 | Uprawnienia         | worker / manager / admin; pracownik widzi własne aktywne przydziały i obecności                              |
 | Zlecenia            | Lista, wyszukiwanie pierwszych 100 rekordów, podgląd, tworzenie szkicu z audytem w jednej transakcji         |
@@ -41,7 +41,13 @@ Skrypt tworzy `.env` tylko wtedy, gdy plik nie istnieje, wykonuje migracje, doda
 | Interfejs           | Polski, responsywny, z obsługą ładowania, błędów i pustych list                                              |
 | Dokumentacja        | OpenAPI/Swagger w środowisku developerskim, raport PW-20 i plan następnego etapu                             |
 
-Manifest aplikacji i ikona są przygotowane. **Nie ma jeszcze skanera, service workera ani obsługi offline.** Nie ma też operacji start/pauza/koniec, edycji przydziałów, korekt czasu, eksportu CSV, zarządzania pracownikami, plików, jakości i przestojów. UI pokazuje ten stan jawnie. Otwarte demonstracyjne odcinki czasu rosną wraz z upływem czasu.
+Manifest aplikacji i ikona są przygotowane. **Nie ma jeszcze skanera, service workera ani obsługi offline.** Nie ma też operacji start/pauza/koniec, edycji przydziałów, korekt czasu, eksportu CSV, plików, jakości i przestojów. UI pokazuje ten stan jawnie. Otwarte demonstracyjne odcinki czasu rosną wraz z upływem czasu.
+
+### Ewidencja pracowników (PW-23)
+
+Kierownik i administrator mają zakładkę **Pracownicy**. Mogą wyszukać pracownika po nazwisku, numerze lub loginie, filtrować po statusie i zespole oraz dodać lub edytować pracownika. Przy dodawaniu można utworzyć konto pracownika lub powiązać istniejące, aktywne konto pracownika. Zespół można wybrać z listy albo utworzyć w formularzu.
+
+Dezaktywacja unieważnia sesje, blokuje logowanie i zapisywanie nowych przydziałów, obecności, przerw i odcinków pracy. Otwarte wpisy i przydziały kończą się w chwili dezaktywacji, a zapisane dane i identyfikatory zostają w historii. Ponowna aktywacja przywraca możliwość zalogowania się. Operacje administracyjne modułu zapisują się w audycie.
 
 ## Weryfikacja
 
